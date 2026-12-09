@@ -710,7 +710,7 @@ do_menu() {
             echo ""
             echo " [1] Sign In via Browser (/login)"
             echo " [2] Import Login from this Machine (/import)"
-            echo " [3] Download / Update Core Binary (/download)"
+            echo " [3] Check for Updates / Download Binaries (/update)"
             echo " [4] Show Command Help (/help)"
             echo " [0] Exit"
             echo "------------------------------------------------------"
@@ -719,7 +719,7 @@ do_menu() {
             case "$OPTION" in
                 1) echo ""; do_login; echo ""; read -r -p "Press Enter to continue..." ;;
                 2) echo ""; do_import; echo ""; read -r -p "Press Enter to continue..." ;;
-                3) echo ""; do_download; echo ""; read -r -p "Press Enter to continue..." ;;
+                3) echo ""; do_update; echo ""; read -r -p "Press Enter to continue..." ;;
                 4) echo ""; show_help; echo ""; read -r -p "Press Enter to return to menu..." ;;
                 0) echo "Goodbye!"; exit 0 ;;
                 *) echo "Invalid option."; sleep 1 ;;
@@ -733,7 +733,7 @@ do_menu() {
         echo " [5] Import Login from this Machine (/import)"
         echo " [6] Export USB Login to this Machine (/export)"
         echo " [7] Sign Out (/clear)"
-        echo " [8] Download / Update Core Binary (/download)"
+        echo " [8] Check for Updates / Download Binaries (/update)"
         echo " [9] Show Command Help (/help)"
         echo " [0] Exit"
         echo "------------------------------------------------------"
@@ -747,7 +747,7 @@ do_menu() {
             5) echo ""; do_import; echo ""; read -r -p "Press Enter to continue..." ;;
             6) echo ""; do_export; echo ""; read -r -p "Press Enter to continue..." ;;
             7) echo ""; do_clear; echo ""; read -r -p "Press Enter to continue..." ;;
-            8) echo ""; do_download; echo ""; read -r -p "Press Enter to continue..." ;;
+            8) echo ""; do_update; echo ""; read -r -p "Press Enter to continue..." ;;
             9) echo ""; show_help; echo ""; read -r -p "Press Enter to return to menu..." ;;
             0) echo "Goodbye!"; exit 0 ;;
             *) echo "Invalid option."; sleep 1 ;;
