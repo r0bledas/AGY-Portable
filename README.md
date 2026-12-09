@@ -80,3 +80,9 @@ RUNME.exe models
 RUNME.exe -p "Explain relativity in one sentence"
 RUNME.exe --version
 ```
+
+---
+
+## Credits & Acknowledgments
+- **lbjlaq/Antigravity-Manager** (`github.com/lbjlaq/Antigravity-Manager`): CloudCode `fetchAvailableModels` live quota endpoint discovery and OAuth refresh patterns.
+- **Draculabo/AntigravityManager** (`github.com/Draculabo/AntigravityManager`): Independent model-family quota buckets (merged Gemini vs Claude) and account affinity architecture.

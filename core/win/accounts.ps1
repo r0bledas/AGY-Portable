@@ -221,10 +221,54 @@ function Get-ProfileEntry([string]$Dir) {
     }
 }
 
-$validCommands = @('list', 'save', 'use', 'current', 'refresh', 'remove', 'rename', 'clear', 'capture', 'has-auth')
+$validCommands = @('list', 'save', 'use', 'current', 'refresh', 'remove', 'rename', 'clear', 'capture', 'has-auth', 'quota')
 
 if ($Command -notin $validCommands) {
-    Fail "Usage: accounts.ps1 [list|save <name>|use <name>|current|refresh|remove <name>|rename <old> <new>|clear [all]|capture [name]|has-auth] [-Json]"
+    Fail "Usage: accounts.ps1 [list|save <name>|use <name>|current|refresh|remove <name>|rename <old> <new>|clear [all]|capture [name]|has-auth|quota [name]] [-Json]"
+}
+
+# ---------------------------------------------------------------- quota
+# Credits: CloudCode fetchAvailableModels endpoint discovery by lbjlaq/Antigravity-Manager;
+# 2-bucket (merged Gemini vs Claude) tracking inspired by Draculabo/AntigravityManager.
+if ($Command -eq 'quota') {
+    $blob = $null
+    if ($Name) {
+        $cf = Join-Path $AccountsDir ($Name + '\credential.json')
+        if (Test-Path -LiteralPath $cf) { $blob = [IO.File]::ReadAllBytes($cf) }
+    } else {
+        $blob = Get-VaultBlob
+    }
+    if (-not $blob) { Fail 'No credentials available to query quota.' }
+    $obj = ([Text.Encoding]::UTF8.GetString($blob)) | ConvertFrom-Json
+    $tok = [string]$obj.token.access_token
+    if (-not $tok) { Fail 'No access_token found in credential.' }
+    $hdrs = @{ Authorization = "Bearer $tok"; 'Content-Type' = 'application/json'; 'User-Agent' = 'antigravity/1.15.8' }
+    $resp = $null
+    foreach ($ep in @('https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels','https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:fetchAvailableModels')) {
+        try {
+            $resp = Invoke-RestMethod -Method Post -Uri $ep -Headers $hdrs -Body '{}' -TimeoutSec 10
+            break
+        } catch {}
+    }
+    if (-not $resp) { Fail 'Failed to query CloudCode quota API.' }
+    $gPct = $null; $gRst = ''; $cPct = $null; $cRst = ''
+    foreach ($prop in $resp.models.PSObject.Properties) {
+        $mid = $prop.Name.ToLower()
+        if ($mid -like '*tab_*') { continue }
+        if (-not $prop.Value -or -not $prop.Value.PSObject.Properties['quotaInfo']) { continue }
+        $qi = $prop.Value.quotaInfo
+        if (-not $qi -or -not $qi.PSObject.Properties['remainingFraction'] -or $null -eq $qi.remainingFraction) { continue }
+        $pct = [math]::Round([double]$qi.remainingFraction * 100, 1)
+        $rst = if ($qi.PSObject.Properties['resetTime']) { [string]$qi.resetTime } else { '' }
+        if ($mid -like '*claude*') {
+            if ($null -eq $cPct -or $pct -lt $cPct) { $cPct = $pct; $cRst = $rst }
+        } elseif ($mid -like '*gemini*') {
+            if ($null -eq $gPct -or $pct -lt $gPct) { $gPct = $pct; $gRst = $rst }
+        }
+    }
+    if ($Json) { OutJson @{ gemini_pct = $gPct; gemini_reset = $gRst; claude_pct = $cPct; claude_reset = $cRst } }
+    else { Out ("Quota: Gemini {0}% (reset {1}) | Claude {2}% (reset {3})" -f $gPct, $gRst, $cPct, $cRst) }
+    exit 0
 }
 
 # ---------------------------------------------------------------- has-auth
