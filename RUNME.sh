@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Google Antigravity (AGY) - All-in-One Portable Launcher (macOS)
-# Double-click in macOS Finder or run in Terminal: ./agy.command [/help]
+# Google Antigravity (AGY) - All-in-One Portable Launcher (Linux)
+# Run in terminal: ./agy.sh [/help] or double-click in desktop file manager
 # ==============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
 
-# Self-repair executable bits and strip Gatekeeper quarantine on sibling launchers
-chmod +x "$SCRIPT_DIR/agy.command" "$SCRIPT_DIR/agy-danger.command" "$SCRIPT_DIR/../Linux/agy.sh" "$SCRIPT_DIR/../Linux/agy-danger.sh" 2>/dev/null || true
-xattr -dr com.apple.quarantine "$SCRIPT_DIR" "$SCRIPT_DIR/../Linux" 2>/dev/null || true
+# Self-repair executable bits on sibling launchers
+chmod +x "$SCRIPT_DIR/RUNME.command" "$SCRIPT_DIR/RUNME.sh" 2>/dev/null || true
 
 # Detect if accidentally invoked via sudo and resolve the real user's HOME for credential import
 REAL_HOME="$HOME"
@@ -18,7 +17,6 @@ if [ "$(id -u)" -eq 0 ] && [ -n "$SUDO_USER" ]; then
     REAL_HOME=$(eval echo "~$SUDO_USER")
 fi
 
-# Shared root data directory or local data directory
 if [ -d "$SCRIPT_DIR/../data" ] || [ -f "$SCRIPT_DIR/../README.md" ] || [ -d "$SCRIPT_DIR/../Windows" ]; then
     DATA_ROOT="$SCRIPT_DIR/../data"
 else
@@ -37,7 +35,7 @@ if [ ! -f "$PORTABLE_TOKEN" ] && [ -f "$PORTABLE_LEGACY_TOKEN" ]; then
 fi
 HOST_TOKEN="$REAL_HOME/.gemini/antigravity-cli/antigravity-oauth-token"
 [ -f "$HOST_TOKEN" ] || HOST_TOKEN="$REAL_HOME/.gemini/jetski-standalone-oauth-token"
-BIN_DIR="$SCRIPT_DIR/bin"
+BIN_DIR="$SCRIPT_DIR/core/linux/bin"
 AGY_BIN="$BIN_DIR/agy"
 
 mkdir -p "$PORTABLE_CLI_DIR" "$DATA_ROOT/cache" "$DATA_ROOT/config" "$BIN_DIR"
@@ -50,37 +48,31 @@ export_env() {
     export PATH="$BIN_DIR:$SCRIPT_DIR:$PATH"
 }
 
-# Resolve or fix binary if needed
 resolve_binary() {
-    # If antigravity exists but agy doesn't, copy or link it
     if [ -f "$BIN_DIR/antigravity" ] && [ ! -f "$AGY_BIN" ]; then
         cp "$BIN_DIR/antigravity" "$AGY_BIN"
         chmod +x "$AGY_BIN" "$BIN_DIR/antigravity" 2>/dev/null
     fi
 
-    # Fix permissions and macOS Gatekeeper quarantine
     if [ -f "$AGY_BIN" ]; then
         chmod +x "$AGY_BIN" 2>/dev/null
-        xattr -dr com.apple.quarantine "$AGY_BIN" 2>/dev/null || true
-        xattr -cr "$AGY_BIN" 2>/dev/null || true
         return 0
     fi
     return 1
 }
 
-# Download or update binary from Google
 do_download() {
     echo "======================================================"
-    echo "       Downloading Antigravity CLI for macOS"
+    echo "       Downloading Antigravity CLI for Linux"
     echo "======================================================"
 
     ARCH=$(uname -m)
-    if [ "$ARCH" = "arm64" ]; then
-        MANIFEST="darwin_arm64.json"
-        DL_FALLBACK="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/darwin-arm/cli_mac_arm64.tar.gz"
+    if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then
+        MANIFEST="linux_arm64.json"
+        DL_FALLBACK="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/linux-arm/cli_linux_arm64.tar.gz"
     else
-        MANIFEST="darwin_amd64.json"
-        DL_FALLBACK="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/darwin-x64/cli_mac_x64.tar.gz"
+        MANIFEST="linux_amd64.json"
+        DL_FALLBACK="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/linux-x64/cli_linux_x64.tar.gz"
     fi
 
     echo "Architecture: $ARCH"
@@ -94,8 +86,8 @@ do_download() {
 
     echo "Download URL: $DL_URL"
     TMP_ARCHIVE="$BIN_DIR/agy_archive.tar.gz"
-    
-    echo "Downloading (~50 MB compressed, ~190 MB uncompressed)..."
+
+    echo "Downloading (~50 MB compressed, ~200 MB uncompressed)..."
     if ! curl -L --progress-bar -o "$TMP_ARCHIVE" "$DL_URL"; then
         echo "[Error] Download failed."
         rm -f "$TMP_ARCHIVE"
@@ -106,16 +98,12 @@ do_download() {
     tar -xzf "$TMP_ARCHIVE" -C "$BIN_DIR"
     rm -f "$TMP_ARCHIVE"
 
-    # Archive extracts file named 'antigravity'
     if [ -f "$BIN_DIR/antigravity" ]; then
         cp -f "$BIN_DIR/antigravity" "$AGY_BIN"
     fi
 
     if [ -f "$AGY_BIN" ]; then
         chmod +x "$AGY_BIN" "$BIN_DIR/antigravity" 2>/dev/null
-        # Remove macOS quarantine flag so Gatekeeper allows execution
-        xattr -dr com.apple.quarantine "$AGY_BIN" 2>/dev/null || true
-        xattr -cr "$AGY_BIN" 2>/dev/null || true
         echo "[Success] Antigravity CLI binary installed and ready in bin/agy!"
         return 0
     else
@@ -130,17 +118,15 @@ ensure_bin() {
     fi
 
     echo "======================================================"
-    echo " Antigravity CLI binary not found in macOS/bin/agy"
+    echo " Antigravity CLI binary not found in Linux/bin/agy"
     echo "======================================================"
 
-    # Check local Mac installation first
     SYS_AGY=$(which agy 2>/dev/null)
     if [ -z "$SYS_AGY" ] || [ ! -f "$SYS_AGY" ]; then
         CANDIDATES=(
             "$HOME/.local/bin/agy"
             "/usr/local/bin/agy"
-            "/opt/homebrew/bin/agy"
-            "$HOME/Library/Application Support/agy/bin/agy"
+            "$HOME/.agy/bin/agy"
         )
         for c in "${CANDIDATES[@]}"; do
             if [ -f "$c" ]; then
@@ -151,13 +137,12 @@ ensure_bin() {
     fi
 
     if [ -n "$SYS_AGY" ] && [ -f "$SYS_AGY" ]; then
-        echo "Found existing installation on this Mac at: $SYS_AGY"
-        printf "Copy from this Mac to USB? [Y/n]: "
+        echo "Found existing installation on this Linux machine at: $SYS_AGY"
+        printf "Copy from this machine to USB? [Y/n]: "
         read -r COPY_CONFIRM
         if [ "$COPY_CONFIRM" != "n" ] && [ "$COPY_CONFIRM" != "N" ]; then
             cp "$SYS_AGY" "$AGY_BIN"
             chmod +x "$AGY_BIN"
-            xattr -dr com.apple.quarantine "$AGY_BIN" 2>/dev/null || true
             echo "[Success] Copied agy into bin/agy!"
             return 0
         fi
@@ -171,14 +156,14 @@ ensure_bin() {
         return $?
     fi
 
-    echo "Aborted. Please place your macOS agy binary in macOS/bin/agy."
+    echo "Aborted. Please place your Linux agy binary in Linux/bin/agy."
     return 1
 }
 
 show_status() {
     resolve_binary
     echo "======================================================"
-    echo "       Google Antigravity (AGY) - macOS Hub"
+    echo "       Google Antigravity (AGY) - Linux Hub"
     echo "======================================================"
     echo " Location: $SCRIPT_DIR"
     echo " Data Dir: $DATA_ROOT"
@@ -191,7 +176,7 @@ show_status() {
     fi
     
     if [ -f "$PORTABLE_TOKEN" ]; then
-        MOD_TIME=$(date -r "$PORTABLE_TOKEN" "+%Y-%m-%d %H:%M" 2>/dev/null || stat -f "%Sm" "$PORTABLE_TOKEN" 2>/dev/null || echo "Present")
+        MOD_TIME=$(date -r "$PORTABLE_TOKEN" "+%Y-%m-%d %H:%M" 2>/dev/null || echo "Present")
         echo " USB Auth: Authenticated (Modified: $MOD_TIME)"
     else
         echo " USB Auth: Not logged in (Use /import or /login)"
@@ -200,9 +185,9 @@ show_status() {
     show_account_status
 
     if [ -f "$HOST_TOKEN" ]; then
-        echo "Host Auth: Detected on this Mac ($HOST_TOKEN)"
+        echo "Host Auth: Detected on this machine ($HOST_TOKEN)"
     else
-        echo "Host Auth: Not found on this Mac"
+        echo "Host Auth: Not found on this machine"
     fi
     if [ -n "$AGY_SKIP_PERMISSIONS" ]; then
         echo " Security: DANGEROUSLY SKIP PERMISSIONS (Auto-approves all tool actions)"
@@ -214,9 +199,9 @@ show_status() {
 
 show_help() {
     echo "================================================================="
-    echo "  Google Antigravity (AGY) - macOS Portable Command Reference"
+    echo "  Google Antigravity (AGY) - Linux Portable Command Reference"
     echo "================================================================="
-    echo "Usage: ./agy.command [command] [options]"
+    echo "Usage: ./agy.sh [command] [options]"
     echo ""
     echo "Slash Commands:"
     echo "  /help         Show this help screen with all available commands"
@@ -225,7 +210,7 @@ show_help() {
     echo "  /update       Update AGY binary to the latest version from Google"
     echo "  /status       Display binary readiness and OAuth login status"
     echo "  /import [name] Import host credentials (~/.gemini) as a USB account"
-    echo "  /export       Export USB credentials to host Mac (~/.gemini)"
+    echo "  /export       Export USB credentials to host machine (~/.gemini)"
     echo "  /login        Sign in via Google OAuth in your default browser"
     echo "  /clear        Sign out of the active account (saved accounts kept)"
     echo "  /clear all    Wipe ALL credentials and saved accounts (safe lending)"
@@ -237,9 +222,9 @@ show_help() {
     echo ""
     echo "Direct CLI Pass-Through:"
     echo "  You can pass standard AGY CLI flags directly, for example:"
-    echo "    ./agy.command models"
-    echo "    ./agy.command -p \"Explain relativity in one sentence\""
-    echo "    ./agy.command --version"
+    echo "    ./agy.sh models"
+    echo "    ./agy.sh -p \"Explain relativity in one sentence\""
+    echo "    ./agy.sh --version"
     echo "================================================================="
 }
 
@@ -254,7 +239,7 @@ do_import() {
     acct_store_token "$HOST_TOKEN" "$_name"
     acct_load_token "$_name"
     acct_set_active "$_name"
-    echo "[Success] Credentials copied from this Mac to your USB drive as account '$_name'!"
+    echo "[Success] Credentials copied from this machine to your USB drive as account '$_name'!"
 }
 do_export() {
     if [ ! -f "$PORTABLE_TOKEN" ]; then
@@ -264,7 +249,7 @@ do_export() {
     HOST_GEMINI_DIR=$(dirname "$HOST_TOKEN")
     mkdir -p "$HOST_GEMINI_DIR"
     cp "$PORTABLE_TOKEN" "$HOST_TOKEN"
-    echo "[Success] Credentials exported to this Mac ($HOST_TOKEN)."
+    echo "[Success] Credentials exported to this machine ($HOST_TOKEN)."
 }
 
 do_clear() {
@@ -316,6 +301,14 @@ do_login() {
         "$AGY_BIN" --dangerously-skip-permissions
     else
         "$AGY_BIN"
+    fi
+    if [ -f "$PORTABLE_TOKEN" ] || [ -f "$PORTABLE_LEGACY_TOKEN" ]; then
+        if [ ! -f "$PORTABLE_TOKEN" ] && [ -f "$PORTABLE_LEGACY_TOKEN" ]; then
+            mkdir -p "$PORTABLE_CLI_DIR"
+            cp -f "$PORTABLE_LEGACY_TOKEN" "$PORTABLE_TOKEN"
+        fi
+        acct_migrate
+        acct_sync_back
     fi
 }
 
@@ -370,7 +363,7 @@ acct_store_token() {
 }
 
 acct_load_token() {
-    mkdir -p "$PORTABLE_GEMINI"
+    mkdir -p "$PORTABLE_CLI_DIR"
     cp -f "$ACCOUNTS_DIR/$1/token" "$PORTABLE_TOKEN"
     chmod 600 "$PORTABLE_TOKEN" 2>/dev/null
 }
@@ -470,6 +463,7 @@ acct_add() {
     acct_sync_back
     _prev="$ACTIVE_ACCOUNT"
     [ -f "$PORTABLE_TOKEN" ] && mv -f "$PORTABLE_TOKEN" "$PORTABLE_TOKEN.bak"
+    [ -f "$PORTABLE_LEGACY_TOKEN" ] && mv -f "$PORTABLE_LEGACY_TOKEN" "$PORTABLE_LEGACY_TOKEN.bak"
     acct_set_active ""
     echo "Sign in with the Google account for '$1'."
     echo "When login completes, exit AGY to save the profile."
@@ -478,11 +472,12 @@ acct_add() {
     if [ -f "$PORTABLE_TOKEN" ]; then
         acct_store_token "$PORTABLE_TOKEN" "$1"
         acct_set_active "$1"
-        rm -f "$PORTABLE_TOKEN.bak"
+        rm -f "$PORTABLE_TOKEN.bak" "$PORTABLE_LEGACY_TOKEN.bak"
         echo "[Success] Account '$1' added and set active."
     else
         echo "[Error] Login was not completed. Restoring previous account."
         [ -f "$PORTABLE_TOKEN.bak" ] && mv -f "$PORTABLE_TOKEN.bak" "$PORTABLE_TOKEN"
+        [ -f "$PORTABLE_LEGACY_TOKEN.bak" ] && mv -f "$PORTABLE_LEGACY_TOKEN.bak" "$PORTABLE_LEGACY_TOKEN"
         acct_set_active "$_prev"
         return 1
     fi
@@ -578,86 +573,56 @@ do_menu() {
     while true; do
         clear
         show_status
-        if [ -n "$AGY_SKIP_PERMISSIONS" ]; then
-            echo " [1] Launch AGY CLI [DANGEROUSLY SKIP PERMISSIONS]"
-        else
-            echo " [1] Launch AGY CLI"
+        if [ ! -f "$PORTABLE_TOKEN" ]; then
+            echo " No credentials detected. Sign in first to unlock AGY:"
+            echo ""
+            echo " [1] Sign In via Browser (/login)"
+            echo " [2] Import Login from this Machine (/import)"
+            echo " [3] Download / Update Core Binary (/download)"
+            echo " [4] Show Command Help (/help)"
+            echo " [0] Exit"
+            echo "------------------------------------------------------"
+            printf " Select an option [0-4]: "
+            read -r OPTION
+            case "$OPTION" in
+                1) echo ""; do_login; echo ""; read -r -p "Press Enter to continue..." ;;
+                2) echo ""; do_import; echo ""; read -r -p "Press Enter to continue..." ;;
+                3) echo ""; do_download; echo ""; read -r -p "Press Enter to continue..." ;;
+                4) echo ""; show_help; echo ""; read -r -p "Press Enter to return to menu..." ;;
+                0) echo "Goodbye!"; exit 0 ;;
+                *) echo "Invalid option."; sleep 1 ;;
+            esac
+            continue
         fi
-        echo " [2] Open Interactive Portable Shell"
-        echo " [3] Import Login from this Mac (/import)"
-        echo " [4] Export USB Login to this Mac (/export)"
-        echo " [5] Sign In via Browser (/login)"
-        echo " [6] Clear USB Login (/clear)"
-        echo " [7] Download / Update Core Binary (/download)"
-        echo " [8] Show Command Help (/help)"
-        echo " [9] Manage Accounts (/account)"
+        echo " [1] Launch AGY CLI (Safe)"
+        echo " [2] Launch AGY CLI (Danger / Auto-Approve)"
+        echo " [3] Manage / Add Accounts (/account)"
+        echo " [4] Open Interactive Portable Shell"
+        echo " [5] Import Login from this Machine (/import)"
+        echo " [6] Export USB Login to this Machine (/export)"
+        echo " [7] Sign Out (/clear)"
+        echo " [8] Download / Update Core Binary (/download)"
+        echo " [9] Show Command Help (/help)"
         echo " [0] Exit"
         echo "------------------------------------------------------"
         printf " Select an option [0-9]: "
         read -r OPTION
         case "$OPTION" in
-            1)
-                echo ""
-                do_run
-                echo ""
-                read -r -p "Press Enter to return to menu..."
-                ;;
-            2)
-                echo ""
-                do_shell
-                ;;
-            3)
-                echo ""
-                do_import
-                echo ""
-                read -r -p "Press Enter to continue..."
-                ;;
-            4)
-                echo ""
-                do_export
-                echo ""
-                read -r -p "Press Enter to continue..."
-                ;;
-            5)
-                echo ""
-                do_login
-                echo ""
-                read -r -p "Press Enter to continue..."
-                ;;
-            6)
-                echo ""
-                do_clear
-                echo ""
-                read -r -p "Press Enter to continue..."
-                ;;
-            7)
-                echo ""
-                do_download
-                echo ""
-                read -r -p "Press Enter to continue..."
-                ;;
-            8)
-                echo ""
-                show_help
-                echo ""
-                read -r -p "Press Enter to return to menu..."
-                ;;
-            9)
-                acct_menu
-                ;;
-            0)
-                echo "Goodbye!"
-                exit 0
-                ;;
-            *)
-                echo "Invalid option."
-                sleep 1
-                ;;
+            1) echo ""; do_run; echo ""; read -r -p "Press Enter to return to menu..." ;;
+            2) echo ""; AGY_SKIP_PERMISSIONS=1 do_run; echo ""; read -r -p "Press Enter to return to menu..." ;;
+            3) acct_menu ;;
+            4) echo ""; do_shell ;;
+            5) echo ""; do_import; echo ""; read -r -p "Press Enter to continue..." ;;
+            6) echo ""; do_export; echo ""; read -r -p "Press Enter to continue..." ;;
+            7) echo ""; do_clear; echo ""; read -r -p "Press Enter to continue..." ;;
+            8) echo ""; do_download; echo ""; read -r -p "Press Enter to continue..." ;;
+            9) echo ""; show_help; echo ""; read -r -p "Press Enter to return to menu..." ;;
+            0) echo "Goodbye!"; exit 0 ;;
+            *) echo "Invalid option."; sleep 1 ;;
         esac
     done
 }
 
-# If no arguments given, open menu
 acct_migrate
 
 if [ $# -eq 0 ]; then

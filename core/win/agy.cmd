@@ -6,14 +6,18 @@ setlocal EnableDelayedExpansion
 :: Double-click in Windows Explorer or run in CMD / PowerShell: agy.cmd [/help]
 :: ==============================================================================
 
-set "CURRENT_VERSION=v2.0.0"
+set "CURRENT_VERSION=v3.0.0"
 set "GITHUB_REPO=r0bledas/AGY-Portable"
 
 set "WIN_DIR=%~dp0"
 if "%WIN_DIR:~-1%"=="\" set "WIN_DIR=%WIN_DIR:~0,-1%"
 
-:: Detect data directory (Shared root ../data or local ./data)
-if exist "%WIN_DIR%\..\data" (
+:: Detect data directory (core\win -> ..\..\data, Windows -> ..\data, or local .\data)
+if exist "%WIN_DIR%\..\..\data" (
+    set "DATA_ROOT=%WIN_DIR%\..\..\data"
+) else if exist "%WIN_DIR%\..\..\README.md" (
+    set "DATA_ROOT=%WIN_DIR%\..\..\data"
+) else if exist "%WIN_DIR%\..\data" (
     set "DATA_ROOT=%WIN_DIR%\..\data"
 ) else if exist "%WIN_DIR%\..\README.md" (
     set "DATA_ROOT=%WIN_DIR%\..\data"
@@ -314,6 +318,16 @@ echo [Success] Credentials exported to this PC (%HOST_TOKEN%).
 goto :eof
 
 :do_clear
+if exist "%WIN_DIR%\accounts.ps1" (
+    if /i "%~1"=="all" (
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" clear all
+    ) else (
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" refresh >nul 2>&1
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" clear
+    )
+    call :cleanup_runner
+    goto :eof
+)
 if /i "%~1"=="all" (
     if exist "%PORTABLE_TOKEN%" del /f /q "%PORTABLE_TOKEN%" 2>nul
     if exist "%PORTABLE_TOKEN%.bak" del /f /q "%PORTABLE_TOKEN%.bak" 2>nul
@@ -347,6 +361,9 @@ if defined AGY_SKIP_PERMISSIONS (
     "%TEMP_RUN_EXE%" %*
 )
 set "RUN_EXIT=%ERRORLEVEL%"
+if exist "%WIN_DIR%\accounts.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" refresh >nul 2>&1
+)
 if not defined IN_MENU (
     call :cleanup_runner
 )
@@ -376,6 +393,13 @@ if defined AGY_SKIP_PERMISSIONS (
     "%TEMP_RUN_EXE%" --dangerously-skip-permissions
 ) else (
     "%TEMP_RUN_EXE%"
+)
+if exist "%WIN_DIR%\accounts.ps1" (
+    if "%~1"=="" (
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" capture
+    ) else (
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" capture "%~1"
+    )
 )
 if not defined IN_MENU (
     call :cleanup_runner
@@ -682,16 +706,25 @@ goto :eof
 
 :acct_add_ps1
 if "%~3"=="" (
-    echo Usage: agy.cmd /account add NAME
+    echo Usage: RUNME.exe /account add NAME
     goto :eof
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File "%AGY_ACCT_PS1%" list
+set "NEW_ACCT=%~3"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%AGY_ACCT_PS1%" refresh >nul 2>&1
+set "PREV_ACCT="
+if exist "%ACTIVE_FILE%" set /p PREV_ACCT=<"%ACTIVE_FILE%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%AGY_ACCT_PS1%" clear >nul 2>&1
+echo Sign in with the Google account for "%NEW_ACCT%".
+echo When login completes, exit AGY to save the profile automatically.
 echo.
-echo To add a NEW Google account:
-echo   1. Run:   agy.cmd /login
-echo   2. Type:  /logout   (confirm), then  /exit
-echo   3. Run:   agy.cmd /login  and sign in with the OTHER account
-echo   4. Save:  agy.cmd /account save "%~3"
+call :do_login "%NEW_ACCT%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%AGY_ACCT_PS1%" has-auth >nul 2>&1
+if errorlevel 1 (
+    echo [Error] Login was not completed. Restoring previous account...
+    if defined PREV_ACCT (
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%AGY_ACCT_PS1%" use "!PREV_ACCT!"
+    )
+)
 goto :eof
 
 :acct_remove_ps1
@@ -817,21 +850,77 @@ goto :eof
 set "IN_MENU=1"
 cls
 call :show_status
+set "HAS_AUTH=0"
+if exist "%WIN_DIR%\accounts.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%WIN_DIR%\accounts.ps1" has-auth >nul 2>&1
+    if not errorlevel 1 set "HAS_AUTH=1"
+) else if exist "%PORTABLE_TOKEN%" (
+    set "HAS_AUTH=1"
+)
+
+if "%HAS_AUTH%"=="0" (
+    echo  No credentials detected. Sign in first to unlock AGY:
+    echo.
+    echo  [1] Sign In via Browser (/login)
+    echo  [2] Import Login from this PC (/import)
+    echo  [3] Check for updates (/update)
+    echo  [4] Show Command Help (/help)
+    echo  [0] Exit
+    echo ------------------------------------------------------
+    set "OPT="
+    set /p "OPT= Select an option [0-4]: "
+    if "!OPT!"=="1" (
+        echo.
+        call :do_login
+        echo.
+        pause
+        goto :do_menu
+    )
+    if "!OPT!"=="2" (
+        echo.
+        call :do_import
+        echo.
+        pause
+        goto :do_menu
+    )
+    if "!OPT!"=="3" (
+        echo.
+        call :check_updates
+        echo.
+        pause
+        goto :do_menu
+    )
+    if "!OPT!"=="4" (
+        echo.
+        call :show_help
+        echo.
+        pause
+        goto :do_menu
+    )
+    if "!OPT!"=="0" (
+        call :cleanup_runner
+        echo Goodbye!
+        exit /b 0
+    )
+    goto :do_menu
+)
+
 if defined AGY_SKIP_PERMISSIONS (
     echo  [1] Launch AGY CLI [DANGEROUSLY SKIP PERMISSIONS]
 ) else (
-    echo  [1] Launch AGY CLI
+    echo  [1] Launch AGY CLI (Safe)
 )
-echo  [2] Open Interactive Portable Shell (/shell)
-echo  [3] Import Login from this PC (/import)
-echo  [4] Export USB Login to this PC (/export)
-echo  [5] Sign In via Browser (/login)
-echo  [6] Clear USB Login (/clear)
-echo  [7] Check for updates (/update)
-echo  [8] Show Command Help (/help)
-echo  [9] Manage Accounts (/account)
+echo  [2] Launch AGY CLI (Danger / Auto-Approve)
+echo  [3] Manage / Add Accounts (/account)
+echo  [4] Open Interactive Portable Shell (/shell)
+echo  [5] Import Login from this PC (/import)
+echo  [6] Export USB Login to this PC (/export)
+echo  [7] Sign Out (/clear)
+echo  [8] Check for updates (/update)
+echo  [9] Show Command Help (/help)
 echo  [0] Exit
 echo ------------------------------------------------------
+set "OPT="
 set /p "OPT= Select an option [0-9]: "
 
 if "%OPT%"=="1" (
@@ -843,53 +932,55 @@ if "%OPT%"=="1" (
 )
 if "%OPT%"=="2" (
     echo.
-    call :do_shell
+    set "AGY_SKIP_PERMISSIONS=1"
+    call :do_run
+    set "AGY_SKIP_PERMISSIONS="
+    echo.
+    pause
     goto :do_menu
 )
 if "%OPT%"=="3" (
+    call :acct_menu
+    goto :do_menu
+)
+if "%OPT%"=="4" (
+    echo.
+    call :do_shell
+    goto :do_menu
+)
+if "%OPT%"=="5" (
     echo.
     call :do_import
     echo.
     pause
     goto :do_menu
 )
-if "%OPT%"=="4" (
+if "%OPT%"=="6" (
     echo.
     call :do_export
     echo.
     pause
     goto :do_menu
 )
-if "%OPT%"=="5" (
-    echo.
-    call :do_login
-    echo.
-    pause
-    goto :do_menu
-)
-if "%OPT%"=="6" (
+if "%OPT%"=="7" (
     echo.
     call :do_clear
     echo.
     pause
     goto :do_menu
 )
-if "%OPT%"=="7" (
+if "%OPT%"=="8" (
     echo.
     call :check_updates
     echo.
     pause
     goto :do_menu
 )
-if "%OPT%"=="8" (
+if "%OPT%"=="9" (
     echo.
     call :show_help
     echo.
     pause
-    goto :do_menu
-)
-if "%OPT%"=="9" (
-    call :acct_menu
     goto :do_menu
 )
 if "%OPT%"=="0" (

@@ -43,7 +43,11 @@ function OutJson($Obj) {
 # ---------------------------------------------------------------- paths
 $WinDir = $PSScriptRoot
 if (-not $DataRoot) {
-    if (Test-Path -LiteralPath (Join-Path $WinDir '..\data')) {
+    if (Test-Path -LiteralPath (Join-Path $WinDir '..\..\data')) {
+        $DataRoot = [IO.Path]::GetFullPath((Join-Path $WinDir '..\..\data'))
+    } elseif (Test-Path -LiteralPath (Join-Path $WinDir '..\..\README.md')) {
+        $DataRoot = [IO.Path]::GetFullPath((Join-Path $WinDir '..\..\data'))
+    } elseif (Test-Path -LiteralPath (Join-Path $WinDir '..\data')) {
         $DataRoot = [IO.Path]::GetFullPath((Join-Path $WinDir '..\data'))
     } elseif (Test-Path -LiteralPath (Join-Path $WinDir '..\README.md')) {
         $DataRoot = [IO.Path]::GetFullPath((Join-Path $WinDir '..\data'))
@@ -93,6 +97,9 @@ namespace AGY {
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CredWrite(ref CREDENTIAL credential, uint flags);
 
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CredDelete(string target, uint type, uint flags);
+
         [DllImport("advapi32.dll", SetLastError = true)]
         private static extern void CredFree(IntPtr buffer);
 
@@ -125,6 +132,10 @@ namespace AGY {
             Marshal.FreeHGlobal(cred.UserName);
             Marshal.FreeHGlobal(cred.CredentialBlob);
             return ok;
+        }
+
+        public static bool DeleteBlob() {
+            return CredDelete(Target, 1, 0);
         }
     }
 }
@@ -210,10 +221,76 @@ function Get-ProfileEntry([string]$Dir) {
     }
 }
 
-$validCommands = @('list', 'save', 'use', 'current', 'refresh', 'remove', 'rename')
+$validCommands = @('list', 'save', 'use', 'current', 'refresh', 'remove', 'rename', 'clear', 'capture', 'has-auth')
 
 if ($Command -notin $validCommands) {
-    Fail "Usage: accounts.ps1 [list|save <name>|use <name>|current|refresh|remove <name>|rename <old> <new>] [-Json]"
+    Fail "Usage: accounts.ps1 [list|save <name>|use <name>|current|refresh|remove <name>|rename <old> <new>|clear [all]|capture [name]|has-auth] [-Json]"
+}
+
+# ---------------------------------------------------------------- has-auth
+if ($Command -eq 'has-auth') {
+    $vaultBlob = Get-VaultBlob
+    $ok = [bool]$vaultBlob
+    if ($Json) { OutJson @{ signed_in = $ok; email = $(if ($ok) { Get-BlobEmail $vaultBlob } else { '' }) } }
+    exit $(if ($ok) { 0 } else { 1 })
+}
+
+# ---------------------------------------------------------------- clear
+if ($Command -eq 'clear') {
+    try { [void][AGY.NativeCred]::DeleteBlob() } catch {}
+    if (Test-Path -LiteralPath $LiveToken)   { Remove-Item -LiteralPath $LiveToken -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $LegacyToken) { Remove-Item -LiteralPath $LegacyToken -Force -ErrorAction SilentlyContinue }
+    Set-ActiveName ''
+    if ($Name -eq 'all' -and (Test-Path -LiteralPath $AccountsDir)) {
+        Remove-Item -LiteralPath $AccountsDir -Recurse -Force -ErrorAction SilentlyContinue
+        [void](New-Item -ItemType Directory -Path $AccountsDir -Force)
+    }
+    if ($Json) { OutJson @{ cleared = $true; all = ($Name -eq 'all') } }
+    else {
+        if ($Name -eq 'all') { Out '[Success] Cleared Windows vault and all saved USB accounts.' }
+        else { Out '[Success] Signed out (Windows vault cleared; saved profiles kept).' }
+    }
+    exit 0
+}
+
+# ---------------------------------------------------------------- capture
+if ($Command -eq 'capture') {
+    $vaultBlob = Get-VaultBlob
+    if (-not $vaultBlob) {
+        if ($Json) { OutJson @{ captured = $false; reason = 'not signed in' } }
+        exit 1
+    }
+    $email = Get-BlobEmail $vaultBlob
+    $targetName = $Name
+    if (-not $targetName) {
+        $active = Get-ActiveName
+        if ($active -and (Test-Path -LiteralPath (Join-Path $AccountsDir ($active + '\credential.json')))) {
+            $storedEmail = Get-BlobEmail ([IO.File]::ReadAllBytes((Join-Path $AccountsDir ($active + '\credential.json'))))
+            if (-not $storedEmail -or -not $email -or $storedEmail -eq $email) {
+                $targetName = $active
+            }
+        }
+    }
+    if (-not $targetName) {
+        if (Test-Path -LiteralPath $AccountsDir) {
+            foreach ($dir in Get-ChildItem -LiteralPath $AccountsDir -Directory) {
+                $e = Get-ProfileEntry $dir.FullName
+                if ($e.email -and $email -and $e.email -eq $email) { $targetName = $e.name; break }
+            }
+        }
+    }
+    if (-not $targetName) { $targetName = 'default' }
+    if (-not (Test-Name $targetName)) { Fail "Invalid account name '$targetName'." }
+    $profDir = Join-Path $AccountsDir $targetName
+    if (-not (Test-Path -LiteralPath $profDir)) { [void](New-Item -ItemType Directory -Path $profDir -Force) }
+    [IO.File]::WriteAllBytes((Join-Path $profDir 'credential.json'), $vaultBlob)
+    Write-TokenFile $vaultBlob (Join-Path $profDir 'token')
+    if (-not (Test-Path -LiteralPath $CliDir)) { [void](New-Item -ItemType Directory -Path $CliDir -Force) }
+    Copy-Item -LiteralPath (Join-Path $profDir 'token') -Destination $LiveToken -Force
+    Set-ActiveName $targetName
+    if ($Json) { OutJson @{ captured = $true; name = $targetName; email = $email } }
+    else { Out "[Success] Captured login as '$targetName' ($email)." }
+    exit 0
 }
 
 # ---------------------------------------------------------------- list
@@ -313,6 +390,7 @@ if ($Command -eq 'use') {
     $blob = [IO.File]::ReadAllBytes($credFile)
     Set-VaultBlob $blob
     if (Test-Path -LiteralPath (Join-Path $AccountsDir ($Name + '\token'))) {
+        if (-not (Test-Path -LiteralPath $CliDir)) { [void](New-Item -ItemType Directory -Path $CliDir -Force) }
         Copy-Item -LiteralPath (Join-Path $AccountsDir ($Name + '\token')) -Destination $LiveToken -Force
     }
     Set-ActiveName $Name
