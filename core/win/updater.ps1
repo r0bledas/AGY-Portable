@@ -1,6 +1,6 @@
 param(
     [string]$Repo = "r0bledas/AGY-Portable",
-    [string]$CurrentVersion = "v2.0.0",
+    [string]$CurrentVersion = "v3.0.2",
     [string]$WinDir = $PSScriptRoot,
     [string]$BinDir = (Join-Path $PSScriptRoot "bin"),
     [string]$TargetExe = (Join-Path $PSScriptRoot "bin\agy.exe")
@@ -42,7 +42,7 @@ try {
     if ($doScriptUpdate) {
         $asset = $null
         foreach ($a in $release.assets) {
-            if ($a.name -like "*All-Platforms.zip" -or $a.name -like "*Windows.zip") {
+            if ($a.name -like "AGY-Portable-*.zip" -or $a.name -like "*All-Platforms.zip" -or $a.name -like "*.zip") {
                 $asset = $a
                 break
             }
@@ -58,14 +58,20 @@ try {
             Write-Host "  Extracting package..." -ForegroundColor Cyan
             Expand-Archive -Path $tempZip -DestinationPath $tempExtract -Force
             Remove-Item $tempZip -Force
-            Write-Host "  Updating scripts (credentials and bin remain safe)..." -ForegroundColor Cyan
-            $sourceDir = $tempExtract
-            if (Test-Path (Join-Path $tempExtract "Windows")) {
-                $sourceDir = Join-Path $tempExtract "Windows"
+            Write-Host "  Updating scripts (data and bin remain safe)..." -ForegroundColor Cyan
+            $rootDir = [IO.Path]::GetFullPath((Join-Path $WinDir "..\.."))
+            $subDirs = @(Get-ChildItem -Path $tempExtract -Directory)
+            $pkgRoot = if ($subDirs.Count -eq 1 -and (Test-Path (Join-Path $subDirs[0].FullName "core"))) { $subDirs[0].FullName } else { $tempExtract }
+            foreach ($fn in @("RUNME.command","RUNME.sh","README.md","LICENSE")) {
+                $src = Join-Path $pkgRoot $fn
+                if (Test-Path $src) { Copy-Item -Path $src -Destination (Join-Path $rootDir $fn) -Force }
             }
-            foreach ($item in (Get-ChildItem -Path $sourceDir)) {
-                if ($item.Name -ne "bin" -and $item.Name -ne "data") {
-                    Copy-Item -Path $item.FullName -Destination $WinDir -Recurse -Force
+            $srcWin = Join-Path $pkgRoot "core\win"
+            if (Test-Path $srcWin) {
+                foreach ($item in (Get-ChildItem -Path $srcWin)) {
+                    if ($item.Name -ne "bin" -and $item.Name -ne "data") {
+                        Copy-Item -Path $item.FullName -Destination $WinDir -Recurse -Force
+                    }
                 }
             }
             Remove-Item $tempExtract -Recurse -Force

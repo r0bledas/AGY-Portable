@@ -212,6 +212,45 @@ do_download() {
         download_target_os "$_target"
     fi
 }
+do_update() {
+    echo "======================================================"
+    echo "       Checking GitHub for Launcher Updates"
+    echo "======================================================"
+    _cur="v3.0.2"
+    _rel=$(curl -sL --max-time 10 -H "User-Agent: AGY-Portable" "https://api.github.com/repos/r0bledas/AGY-Portable/releases/latest" 2>/dev/null)
+    _tag=$(printf '%s' "$_rel" | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4)
+    _zip=$(printf '%s' "$_rel" | grep -o '"browser_download_url": *"[^"]*\.zip"' | head -n1 | cut -d'"' -f4)
+    echo "  Current Launcher : $_cur"
+    echo "  Latest on GitHub : ${_tag:-unknown}"
+    if [ -n "$_tag" ] && [ -n "$_zip" ]; then
+        if [ "$_tag" = "$_cur" ]; then
+            printf "  Launcher is up to date. Re-download scripts anyway? [y/N]: "
+        else
+            printf "  Update launcher scripts to $_tag (data and binaries kept)? [Y/n]: "
+        fi
+        read -r _ua
+        _go=0
+        if [ "$_tag" != "$_cur" ] && [ "$_ua" != "n" ] && [ "$_ua" != "N" ]; then _go=1; fi
+        if [ "$_tag" = "$_cur" ] && { [ "$_ua" = "y" ] || [ "$_ua" = "Y" ]; }; then _go=1; fi
+        if [ "$_go" -eq 1 ]; then
+            _tz="/tmp/agy_upd_$$.zip"
+            _td="/tmp/agy_upd_$$"
+            if curl -sL -o "$_tz" "$_zip"; then
+                mkdir -p "$_td" && unzip -oq "$_tz" -d "$_td"
+                _pkg=$(find "$_td" -maxdepth 2 -name "RUNME.command" -exec dirname {} \; | head -n1)
+                if [ -n "$_pkg" ]; then
+                    cp -f "$_pkg/RUNME.command" "$_pkg/RUNME.sh" "$_pkg/README.md" "$SCRIPT_DIR/" 2>/dev/null || true
+                    chmod +x "$SCRIPT_DIR/RUNME.command" "$SCRIPT_DIR/RUNME.sh" 2>/dev/null || true
+                    echo "  [Success] Updated launcher scripts to $_tag!"
+                fi
+                rm -rf "$_tz" "$_td"
+            fi
+        fi
+    fi
+    echo ""
+    do_download "$1"
+}
+
 ensure_bin() {
     if resolve_binary; then
         return 0
@@ -747,8 +786,11 @@ case "$ARG1" in
     /help|help|-h|--help)
         show_help
         ;;
-    /download|download|/update|update)
+    /download|download)
         do_download "$2"
+        ;;
+    /update|update)
+        do_update "$2"
         ;;
     /status|status)
         show_status
