@@ -1,6 +1,6 @@
 param(
     [string]$Repo = "r0bledas/AGY-Portable",
-    [string]$CurrentVersion = "v3.0.2",
+    [string]$CurrentVersion = "v3.0.3",
     [string]$WinDir = $PSScriptRoot,
     [string]$BinDir = (Join-Path $PSScriptRoot "bin"),
     [string]$TargetExe = (Join-Path $PSScriptRoot "bin\agy.exe")

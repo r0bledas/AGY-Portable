@@ -6,7 +6,7 @@ setlocal EnableDelayedExpansion
 :: Double-click in Windows Explorer or run in CMD / PowerShell: agy.cmd [/help]
 :: ==============================================================================
 
-set "CURRENT_VERSION=v3.0.2"
+set "CURRENT_VERSION=v3.0.3"
 set "GITHUB_REPO=r0bledas/AGY-Portable"
 
 set "WIN_DIR=%~dp0"

@@ -209,7 +209,7 @@ do_update() {
     echo "======================================================"
     echo "       Checking GitHub for Launcher Updates"
     echo "======================================================"
-    _cur="v3.0.2"
+    _cur="v3.0.3"
     _rel=$(curl -sL --max-time 10 -H "User-Agent: AGY-Portable" "https://api.github.com/repos/r0bledas/AGY-Portable/releases/latest" 2>/dev/null)
     _tag=$(printf '%s' "$_rel" | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4)
     _zip=$(printf '%s' "$_rel" | grep -o '"browser_download_url": *"[^"]*\.zip"' | head -n1 | cut -d'"' -f4)
