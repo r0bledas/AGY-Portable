@@ -6,7 +6,7 @@ setlocal EnableDelayedExpansion
 :: Double-click in Windows Explorer or run in CMD / PowerShell: agy.cmd [/help]
 :: ==============================================================================
 
-set "CURRENT_VERSION=v3.0.0"
+set "CURRENT_VERSION=v3.0.1"
 set "GITHUB_REPO=r0bledas/AGY-Portable"
 
 set "WIN_DIR=%~dp0"
@@ -69,178 +69,53 @@ if /i "%ARG1%"=="/check-updates" goto :cmd_update
 if /i "%ARG1%"=="check-updates" goto :cmd_update
 
 if /i "%ARG1%"=="/download" goto :do_download_bin
-if /i "%ARG1%"=="download" goto :do_download_bin
-if /i "%ARG1%"=="/download-bin" goto :do_download_bin
-if /i "%ARG1%"=="download-bin" goto :do_download_bin
-
-if /i "%ARG1%"=="/status" goto :cmd_status
-if /i "%ARG1%"=="status" goto :cmd_status
-
-if /i "%ARG1%"=="/import" goto :cmd_import
-if /i "%ARG1%"=="import" goto :cmd_import
-
-if /i "%ARG1%"=="/export" goto :cmd_export
-if /i "%ARG1%"=="export" goto :cmd_export
-
-if /i "%ARG1%"=="/clear" goto :cmd_clear
-if /i "%ARG1%"=="clear" goto :cmd_clear
-
-if /i "%ARG1%"=="/login" goto :cmd_login
-if /i "%ARG1%"=="login" goto :cmd_login
-if /i "%ARG1%"=="/signin" goto :cmd_login
-if /i "%ARG1%"=="signin" goto :cmd_login
-
-if /i "%ARG1%"=="/account" goto :cmd_account
-if /i "%ARG1%"=="/accounts" goto :cmd_account
-if /i "%ARG1%"=="/acc" goto :cmd_account
-
-if /i "%ARG1%"=="/shell" goto :do_shell
-if /i "%ARG1%"=="shell" goto :do_shell
-
-if /i "%ARG1%"=="/menu" goto :do_menu
-if /i "%ARG1%"=="menu" goto :do_menu
-
-if /i "%ARG1%"=="/danger" (
-    set "AGY_SKIP_PERMISSIONS=1"
-    shift
-    if "%~1"=="" goto :do_menu
-    goto :do_run
-)
-
-if /i "%ARG1%"=="/run" (
-    shift
-    goto :do_run
-)
-
-:: Default: Pass all arguments directly to agy.exe
-goto :do_run
-
-:: ==============================================================================
-:: Functions & Routines
-:: ==============================================================================
-
-:set_env
-set "USERPROFILE=%PORTABLE_HOME%"
-set "HOME=%PORTABLE_HOME%"
-set "HOMEDRIVE=%DATA_ROOT:~0,2%"
-set "HOMEPATH=%DATA_ROOT:~2%\home"
-set "APPDATA=%DATA_ROOT%\AppData\Roaming"
-set "LOCALAPPDATA=%DATA_ROOT%\AppData\Local"
-set "PATH=%TEMP_RUN_DIR%;%BIN_DIR%;%WIN_DIR%;%PATH%"
-goto :eof
-
-:ensure_bin
-if exist "%AGY_BIN%" goto :eof
-
+set "DL_TARGET=%~2"
 echo ======================================================
-echo   Antigravity CLI binary not found in Windows\bin\agy.exe
+echo       Download / Preload Antigravity CLI Binaries
 echo ======================================================
-
-:: Check host installation
-set "HOST_AGY=%LOCALAPPDATA%\agy\bin\agy.exe"
-if exist "%HOST_AGY%" (
-    echo Found existing installation on this PC at: %HOST_AGY%
-    set /p "COPY_CONFIRM=Copy from this PC to USB? [Y/n]: "
-    if /i not "!COPY_CONFIRM!"=="n" (
-        copy /y "%HOST_AGY%" "%AGY_BIN%" >nul
-        echo [Success] Copied agy.exe into bin\agy.exe!
-        goto :eof
-    )
+if "%DL_TARGET%"=="" (
+    echo  [1] Windows x64 (current OS)
+    echo  [2] Preload ALL OSes (Windows + macOS arm64 + Linux)
+    echo  [3] macOS (Apple Silicon) only
+    echo  [4] Linux (x64) only
+    echo  [0] Cancel
+    set "DL_PICK="
+    set /p "DL_PICK= Select target [1]: "
+    if "!DL_PICK!"=="" set "DL_TARGET=win"
+    if "!DL_PICK!"=="1" set "DL_TARGET=win"
+    if "!DL_PICK!"=="2" set "DL_TARGET=all"
+    if "!DL_PICK!"=="3" set "DL_TARGET=mac"
+    if "!DL_PICK!"=="4" set "DL_TARGET=linux"
+    if "!DL_PICK!"=="0" goto :eof
 )
-
-echo The binary can be downloaded directly from Google servers (~50 MB).
-set /p "DL_CONFIRM=Download now? [Y/n]: "
-if /i not "!DL_CONFIRM!"=="n" (
-    call :do_download_bin
-    goto :eof
-)
-
-echo [Error] Execution aborted. Please place agy.exe in Windows\bin\agy.exe.
-exit /b 1
-
-:prepare_runner
-call :ensure_bin
-if not exist "%AGY_BIN%" exit /b 1
-if defined RUNNER_READY if exist "%TEMP_RUN_EXE%" goto :eof
-
-if not exist "%TEMP_RUN_DIR%" mkdir "%TEMP_RUN_DIR%" 2>nul
-
-echo [Preparing Runner] Loading engine into temp sandbox for Windows 11...
-echo Reading from USB drive. Please wait (~190 MB)...
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$src = '%AGY_BIN%';" ^
-    "$dst = '%TEMP_RUN_EXE%';" ^
-    "$fileInfo = Get-Item $src;" ^
-    "$totalBytes = $fileInfo.Length;" ^
-    "$inStream = [System.IO.File]::OpenRead($src);" ^
-    "$outStream = [System.IO.File]::Create($dst);" ^
-    "$buffer = New-Object byte[] (4 * 1024 * 1024);" ^
-    "$copied = 0;" ^
-    "$lastPct = -1;" ^
-    "try {" ^
-    "    while (($read = $inStream.Read($buffer, 0, $buffer.Length)) -gt 0) {" ^
-    "        $outStream.Write($buffer, 0, $read);" ^
-    "        $copied += $read;" ^
-    "        $pct = [int](($copied / $totalBytes) * 100);" ^
-    "        if ($pct -ne $lastPct -and $pct %% 10 -eq 0) {" ^
-    "            $lastPct = $pct;" ^
-    "            Write-Host ('  - Progress: ' + $pct + '%% (' + [int]($copied / 1MB) + ' MB / ' + [int]($totalBytes / 1MB) + ' MB)');" ^
-    "        }" ^
-    "    }" ^
-    "} finally {" ^
-    "    $inStream.Close();" ^
-    "    $outStream.Close();" ^
-    "};" ^
-    "Unblock-File -Path $dst -ErrorAction SilentlyContinue;"
-
-if not exist "%TEMP_RUN_EXE%" (
-    echo [Error] Failed to load runner into temp sandbox.
-    exit /b 1
-)
-set "RUNNER_READY=1"
-echo [Ready] Engine loaded successfully.
-echo.
-goto :eof
-
-:cleanup_runner
-if exist "%TEMP_RUN_DIR%" (
-    rmdir /s /q "%TEMP_RUN_DIR%" 2>nul
-)
-set "RUNNER_READY="
-goto :eof
-
-:do_download_bin
-echo ======================================================
-echo        Downloading Antigravity CLI for Windows
-echo ======================================================
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$ErrorActionPreference = 'Stop';" ^
-    "$binDir = '%BIN_DIR%';" ^
-    "$targetExe = '%AGY_BIN%';" ^
-    "$manifestUrl = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json';" ^
-    "$fallbackUrl = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.3-5101874907578368/windows-x64/cli_windows_x64.exe';" ^
-    "Write-Host 'Fetching release metadata from Google...';" ^
-    "try { $dlUrl = (Invoke-RestMethod -Uri $manifestUrl -UseBasicParsing).url } catch { $dlUrl = $fallbackUrl };" ^
-    "if (-not $dlUrl) { $dlUrl = $fallbackUrl };" ^
-    "Write-Host ('Download URL: ' + $dlUrl);" ^
-    "$wc = New-Object System.Net.WebClient;" ^
-    "if ($dlUrl.EndsWith('.exe')) {" ^
-    "    $tmpExe = Join-Path $binDir 'agy_new.exe';" ^
-    "    Write-Host 'Downloading binary (~190 MB)...' -ForegroundColor Cyan;" ^
-    "    $wc.DownloadFile($dlUrl, $tmpExe);" ^
-    "    Move-Item -Path $tmpExe -Destination $targetExe -Force;" ^
-    "} else {" ^
-    "    $zipPath = Join-Path $binDir 'agy_win.zip';" ^
-    "    Write-Host 'Downloading (~50 MB compressed, ~190 MB uncompressed)...' -ForegroundColor Cyan;" ^
-    "    $wc.DownloadFile($dlUrl, $zipPath);" ^
-    "    Write-Host 'Extracting archive into bin...' -ForegroundColor Cyan;" ^
-    "    Expand-Archive -Path $zipPath -DestinationPath $binDir -Force;" ^
-    "    Remove-Item $zipPath -Force;" ^
-    "    if (Test-Path (Join-Path $binDir 'antigravity.exe')) { Move-Item -Path (Join-Path $binDir 'antigravity.exe') -Destination $targetExe -Force };" ^
-    "};" ^
-    "Unblock-File -Path (Join-Path $binDir '*') -ErrorAction SilentlyContinue;" ^
-    "Write-Host '[Success] Antigravity CLI installed successfully in bin\agy.exe!' -ForegroundColor Green;"
+    "$root = [IO.Path]::GetFullPath('%WIN_DIR%\..\..');" ^
+    "$targets = switch ('%DL_TARGET%'.ToLower()) { 'all' { @('win','mac','linux') } 'mac' { @('mac') } 'linux' { @('linux') } default { @('win') } };" ^
+    "$map = @{ win=@{l='Windows x64';m='windows_amd64.json';d='core\win\bin';b='agy.exe'}; mac=@{l='macOS arm64';m='darwin_arm64.json';d='core\mac\bin';b='agy'}; linux=@{l='Linux x64';m='linux_amd64.json';d='core\linux\bin';b='agy'} };" ^
+    "foreach ($t in $targets) {" ^
+    "  $cfg = $map[$t]; $dir = Join-Path $root $cfg.d; $bin = Join-Path $dir $cfg.b; $vf = Join-Path $dir '.version';" ^
+    "  New-Item -ItemType Directory -Force -Path $dir | Out-Null;" ^
+    "  Write-Host ('Checking latest build for ' + $cfg.l + '...');" ^
+    "  $mUrl = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/' + $cfg.m;" ^
+    "  try { $mj = Invoke-RestMethod -Uri $mUrl -UseBasicParsing -TimeoutSec 10 } catch { $mj = $null };" ^
+    "  $dlUrl = if ($mj -and $mj.url) { [string]$mj.url } else { '' };" ^
+    "  $rVer  = if ($mj -and $mj.version) { [string]$mj.version } else { '' };" ^
+    "  if (-not $dlUrl) { Write-Host ('[Error] Could not resolve URL for ' + $cfg.l); continue };" ^
+    "  if (Test-Path -LiteralPath $bin) {" ^
+    "    $lVer = if (Test-Path -LiteralPath $vf) { (Get-Content -LiteralPath $vf -TotalCount 1).Trim() } else { 'installed' };" ^
+    "    if ($rVer -and $lVer -eq $rVer) { $q = '  ' + $cfg.l + ' is already up to date (' + $rVer + '). Re-download anyway? [y/N]' } else { $q = '  ' + $cfg.l + ' already present (' + $lVer + '). Latest: ' + $rVer + '. Overwrite? [y/N]' };" ^
+    "    $ans = Read-Host $q; if ($ans -notin @('y','Y')) { Write-Host ('  Skipped ' + $cfg.l); continue }" ^
+    "  };" ^
+    "  Write-Host ('  Downloading ' + $cfg.l + ' -> ' + $dlUrl) -ForegroundColor Cyan;" ^
+    "  $wc = New-Object System.Net.WebClient;" ^
+    "  if ($dlUrl.EndsWith('.exe')) { $tmp = Join-Path $dir 'agy_new.exe'; $wc.DownloadFile($dlUrl, $tmp); Move-Item -Force $tmp $bin }" ^
+    "  elseif ($dlUrl.EndsWith('.zip')) { $tmp = Join-Path $dir 'agy.zip'; $wc.DownloadFile($dlUrl, $tmp); Expand-Archive -Path $tmp -DestinationPath $dir -Force; Remove-Item $tmp -Force; if (Test-Path (Join-Path $dir 'antigravity.exe')) { Move-Item -Force (Join-Path $dir 'antigravity.exe') $bin } }" ^
+    "  else { $tmp = Join-Path $dir 'agy.tar.gz'; $wc.DownloadFile($dlUrl, $tmp); tar -xzf $tmp -C $dir; Remove-Item $tmp -Force; if (Test-Path (Join-Path $dir 'antigravity')) { Move-Item -Force (Join-Path $dir 'antigravity') $bin } };" ^
+    "  if ($rVer) { Set-Content -LiteralPath $vf -Value $rVer -Encoding Ascii };" ^
+    "  Unblock-File -Path (Join-Path $dir '*') -ErrorAction SilentlyContinue;" ^
+    "  Write-Host ('[Success] Installed ' + $cfg.l + ' -> ' + $bin) -ForegroundColor Green;" ^
+    "}"
 call :cleanup_runner
 goto :eof
 

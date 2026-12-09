@@ -68,62 +68,150 @@ resolve_binary() {
     return 1
 }
 
-# Download or update binary from Google
-do_download() {
-    echo "======================================================"
-    echo "       Downloading Antigravity CLI for macOS"
-    echo "======================================================"
+# Download or update binary from Google (supports current OS, or: all | win | mac | mac-intel | linux)
+download_target_os() {
+    _os="$1"
+    _force="$2"
+    case "$_os" in
+        win|windows)
+            _label="Windows (x64)"
+            _manifest="windows_amd64.json"
+            _dest_dir="$SCRIPT_DIR/core/win/bin"
+            _dest_bin="$_dest_dir/agy.exe"
+            _fallback="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.3-5101874907578368/windows-x64/cli_windows_x64.exe"
+            ;;
+        mac|macos|darwin|mac-arm64)
+            _label="macOS (Apple Silicon arm64)"
+            _manifest="darwin_arm64.json"
+            _dest_dir="$SCRIPT_DIR/core/mac/bin"
+            _dest_bin="$_dest_dir/agy"
+            _fallback="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/darwin-arm/cli_mac_arm64.tar.gz"
+            ;;
+        mac-intel|mac-x64)
+            _label="macOS (Intel x64)"
+            _manifest="darwin_amd64.json"
+            _dest_dir="$SCRIPT_DIR/core/mac/bin"
+            _dest_bin="$_dest_dir/agy"
+            _fallback="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/darwin-x64/cli_mac_x64.tar.gz"
+            ;;
+        linux)
+            _label="Linux (x64)"
+            _manifest="linux_amd64.json"
+            _dest_dir="$SCRIPT_DIR/core/linux/bin"
+            _dest_bin="$_dest_dir/agy"
+            _fallback="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/linux-x64/cli_linux_x64.tar.gz"
+            ;;
+        *)
+            echo "[Error] Unknown target OS '$_os'. Use: all | win | mac | mac-intel | linux"
+            return 1
+            ;;
+    esac
 
-    ARCH=$(uname -m)
-    if [ "$ARCH" = "arm64" ]; then
-        MANIFEST="darwin_arm64.json"
-        DL_FALLBACK="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/darwin-arm/cli_mac_arm64.tar.gz"
-    else
-        MANIFEST="darwin_amd64.json"
-        DL_FALLBACK="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.2.2-6061403484848128/darwin-x64/cli_mac_x64.tar.gz"
+    mkdir -p "$_dest_dir"
+    _ver_file="$_dest_dir/.version"
+    _manifest_url="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/$_manifest"
+    echo "Checking latest build for $_label..."
+    _mjson=$(curl -sL --max-time 10 "$_manifest_url" 2>/dev/null)
+    _dl_url=$(printf '%s' "$_mjson" | grep -o '"url": *"[^"]*"' | head -n1 | cut -d'"' -f4)
+    _remote_ver=$(printf '%s' "$_mjson" | grep -o '"version": *"[^"]*"' | head -n1 | cut -d'"' -f4)
+    [ -z "$_dl_url" ] && _dl_url="$_fallback"
+
+    if [ -f "$_dest_bin" ] && [ "$_force" != "force" ]; then
+        _local_ver=""
+        [ -f "$_ver_file" ] && _local_ver=$(head -n1 "$_ver_file" | tr -d '\r\n ')
+        if [ -z "$_local_ver" ] && [ "$_dest_bin" = "$AGY_BIN" ]; then
+            _local_ver=$("$AGY_BIN" --version 2>/dev/null | head -n1 | tr -d '\r\n')
+        fi
+        if [ -n "$_remote_ver" ] && [ -n "$_local_ver" ] && echo "$_local_ver" | grep -q "$_remote_ver"; then
+            echo "  $_label binary is already up to date ($_remote_ver)."
+            printf "  Re-download anyway (writes ~190 MB to USB)? [y/N]: "
+            read -r _ans
+            case "$_ans" in y|Y) ;; *) echo "  Skipped $_label."; return 0 ;; esac
+        else
+            echo "  $_label binary already present (${_local_ver:-installed}). Latest: ${_remote_ver:-unknown}."
+            printf "  Download / overwrite? [y/N]: "
+            read -r _ans
+            case "$_ans" in y|Y) ;; *) echo "  Skipped $_label."; return 0 ;; esac
+        fi
     fi
 
-    echo "Architecture: $ARCH"
-    echo "Fetching release manifest from Google..."
-    MANIFEST_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/$MANIFEST"
+    echo "  Download URL: $_dl_url"
+    case "$_dl_url" in
+        *.exe)
+            _tmp="$_dest_dir/agy_new.exe"
+            if ! curl -L --progress-bar -o "$_tmp" "$_dl_url"; then
+                echo "[Error] Download failed for $_label."; rm -f "$_tmp"; return 1
+            fi
+            mv -f "$_tmp" "$_dest_bin"
+            ;;
+        *.zip)
+            _tmp="$_dest_dir/agy_archive.zip"
+            if ! curl -L --progress-bar -o "$_tmp" "$_dl_url"; then
+                echo "[Error] Download failed for $_label."; rm -f "$_tmp"; return 1
+            fi
+            unzip -oq "$_tmp" -d "$_dest_dir" && rm -f "$_tmp"
+            [ -f "$_dest_dir/antigravity.exe" ] && mv -f "$_dest_dir/antigravity.exe" "$_dest_bin"
+            ;;
+        *)
+            _tmp="$_dest_dir/agy_archive.tar.gz"
+            if ! curl -L --progress-bar -o "$_tmp" "$_dl_url"; then
+                echo "[Error] Download failed for $_label."; rm -f "$_tmp"; return 1
+            fi
+            tar -xzf "$_tmp" -C "$_dest_dir" && rm -f "$_tmp"
+            [ -f "$_dest_dir/antigravity" ] && mv -f "$_dest_dir/antigravity" "$_dest_bin"
+            chmod +x "$_dest_bin" 2>/dev/null || true
+            xattr -dr com.apple.quarantine "$_dest_bin" 2>/dev/null || true
+            ;;
+    esac
 
-    DL_URL=$(curl -sL "$MANIFEST_URL" 2>/dev/null | grep -o '"url": *"[^"]*"' | head -n1 | cut -d'"' -f4)
-    if [ -z "$DL_URL" ]; then
-        DL_URL="$DL_FALLBACK"
-    fi
-
-    echo "Download URL: $DL_URL"
-    TMP_ARCHIVE="$BIN_DIR/agy_archive.tar.gz"
-    
-    echo "Downloading (~50 MB compressed, ~190 MB uncompressed)..."
-    if ! curl -L --progress-bar -o "$TMP_ARCHIVE" "$DL_URL"; then
-        echo "[Error] Download failed."
-        rm -f "$TMP_ARCHIVE"
-        return 1
-    fi
-
-    echo "Extracting archive into $BIN_DIR..."
-    tar -xzf "$TMP_ARCHIVE" -C "$BIN_DIR"
-    rm -f "$TMP_ARCHIVE"
-
-    # Archive extracts file named 'antigravity'
-    if [ -f "$BIN_DIR/antigravity" ]; then
-        cp -f "$BIN_DIR/antigravity" "$AGY_BIN"
-    fi
-
-    if [ -f "$AGY_BIN" ]; then
-        chmod +x "$AGY_BIN" "$BIN_DIR/antigravity" 2>/dev/null
-        # Remove macOS quarantine flag so Gatekeeper allows execution
-        xattr -dr com.apple.quarantine "$AGY_BIN" 2>/dev/null || true
-        xattr -cr "$AGY_BIN" 2>/dev/null || true
-        echo "[Success] Antigravity CLI binary installed and ready in bin/agy!"
+    if [ -f "$_dest_bin" ]; then
+        [ -n "$_remote_ver" ] && printf '%s\n' "$_remote_ver" > "$_ver_file"
+        echo "[Success] Installed $_label -> $_dest_bin"
         return 0
-    else
-        echo "[Error] Failed to locate extracted binary in $BIN_DIR."
-        return 1
     fi
+    echo "[Error] Binary not found after extract in $_dest_dir."
+    return 1
 }
 
+do_download() {
+    _target="${1:-}"
+    echo "======================================================"
+    echo "       Download / Preload Antigravity CLI Binaries"
+    echo "======================================================"
+    if [ -z "$_target" ]; then
+        if [ "$(uname -s)" = "Darwin" ]; then
+            _cur_os=$([ "$(uname -m)" = "arm64" ] && echo "mac" || echo "mac-intel")
+        else
+            _cur_os="linux"
+        fi
+        echo " [1] Current OS ($_cur_os)"
+        echo " [2] Preload ALL OSes (Windows + macOS arm64 + Linux)"
+        echo " [3] Windows (x64) only"
+        echo " [4] macOS (Apple Silicon) only"
+        echo " [5] macOS (Intel) only"
+        echo " [6] Linux (x64) only"
+        echo " [0] Cancel"
+        printf " Select target [1]: "
+        read -r _dl_pick
+        case "$_dl_pick" in
+            ""|1) _target="$_cur_os" ;;
+            2) _target="all" ;;
+            3) _target="win" ;;
+            4) _target="mac" ;;
+            5) _target="mac-intel" ;;
+            6) _target="linux" ;;
+            0) return 0 ;;
+            *) _target="$_cur_os" ;;
+        esac
+    fi
+    if [ "$_target" = "all" ]; then
+        download_target_os win
+        download_target_os mac
+        download_target_os linux
+    else
+        download_target_os "$_target"
+    fi
+}
 ensure_bin() {
     if resolve_binary; then
         return 0
@@ -660,7 +748,7 @@ case "$ARG1" in
         show_help
         ;;
     /download|download|/update|update)
-        do_download
+        do_download "$2"
         ;;
     /status|status)
         show_status
